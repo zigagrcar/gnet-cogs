@@ -38,6 +38,7 @@ To load the installed cog:
 | Cog | Description | Status |
 | :--- | :--- | :--- |
 | [`cryptoprices`](cryptoprices/) | Real-time cryptocurrency prices, price charts, and Crypto Fear & Greed Index powered by CoinGecko and Alternative.me. | Working |
+| [`scamshield`](scamshield/) | Real-time anti-phishing, scam link protection, and malicious URL shield against fake Nitro gifts, Steam hijackers, and crypto drainers. | Working |
 
 ---
 
@@ -54,6 +55,17 @@ Look up live cryptocurrency prices, plot price trend charts across multiple time
 - `[p]feargreed [days]` — Display the Crypto Fear & Greed Index (with trend chart for multi-day views).
 
 See the [`cryptoprices` README](cryptoprices/README.md) for full documentation and configuration options.
+
+### `scamshield`
+
+Multi-layer security shield that scans chat messages and edits in real time for malicious URLs, fake Discord Nitro gifts, Steam scam links, and crypto drainers. Features automated moderation enforcement (delete, timeout, kick, ban) and sanitized modlog alerts.
+
+**Main Commands:**
+- `[p]scamshield check <url_or_domain>` — Inspect any link or domain against threat feeds and brand heuristics.
+- `[p]scamshield stats` — View global database size and server blocked threat counters.
+- `[p]scamset` — Configure server protection settings, actions, modlog channel, and custom domain rules.
+
+See the [`scamshield` README](scamshield/README.md) for full documentation and configuration options.
 
 ---
 

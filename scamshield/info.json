@@ -1,0 +1,27 @@
+{
+  "author": [
+    "zigagrcar"
+  ],
+  "name": "scamshield",
+  "min_bot_version": "3.5.0",
+  "min_python_version": [
+    3,
+    9,
+    0
+  ],
+  "description": "Real-time anti-phishing, scam detection, and malicious URL shield cog for Red-DiscordBot. Protects servers against fake Discord Nitro links, Steam impersonators, and crypto drainer domains.",
+  "short": "Anti-phishing and scam URL protection shield.",
+  "install_msg": "Thanks for installing ScamShield! Use `[p]scamset` to configure protection settings and log channels.",
+  "requirements": [],
+  "tags": [
+    "security",
+    "antiphishing",
+    "antiscam",
+    "protection",
+    "moderation",
+    "utility"
+  ],
+  "end_user_data_statement": "This cog stores server configuration (action, log channel, custom whitelists and blacklists). It does not persistently store data about individual end users.",
+  "hidden": false,
+  "type": "COG"
+}
