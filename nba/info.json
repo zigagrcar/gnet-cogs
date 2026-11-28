@@ -1,0 +1,26 @@
+{
+  "author": [
+    "zigagrcar"
+  ],
+  "name": "nba",
+  "min_bot_version": "3.5.0",
+  "min_python_version": [
+    3,
+    9,
+    0
+  ],
+  "description": "Look up the next upcoming (or live) NBA game for any team using ESPN's free public API, with automatic local time rendering via Discord timestamps and optional server timezone display.",
+  "short": "Next NBA game lookup with local time display.",
+  "install_msg": "Thanks for installing NBA! Use `[p]nba <team>` (e.g. `[p]nba lakers`) to check the next game, or `[p]nbateams` to list all teams.",
+  "requirements": [],
+  "tags": [
+    "nba",
+    "basketball",
+    "sports",
+    "schedule",
+    "utility"
+  ],
+  "end_user_data_statement": "This cog stores optional server timezone configuration. It does not persistently store data about individual end users.",
+  "hidden": false,
+  "type": "COG"
+}

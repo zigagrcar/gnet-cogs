@@ -38,6 +38,7 @@ To load the installed cog:
 | Cog | Description | Status |
 | :--- | :--- | :--- |
 | [`cryptoprices`](cryptoprices/) | Real-time cryptocurrency prices, price charts, and Crypto Fear & Greed Index powered by CoinGecko and Alternative.me. | Working |
+| [`nba`](nba/) | Next upcoming (or live) NBA game lookup for any team with automatic local time display via ESPN's public API. | Working |
 | [`scamshield`](scamshield/) | Real-time anti-phishing, scam link protection, and malicious URL shield against fake Nitro gifts, Steam hijackers, and crypto drainers. | Working |
 
 ---
@@ -55,6 +56,17 @@ Look up live cryptocurrency prices, plot price trend charts across multiple time
 - `[p]feargreed [days]` — Display the Crypto Fear & Greed Index (with trend chart for multi-day views).
 
 See the [`cryptoprices` README](cryptoprices/README.md) for full documentation and configuration options.
+
+### `nba`
+
+Look up the next upcoming (or live) NBA game for any team using ESPN's free public API, with automatic local time rendering via Discord dynamic timestamps and optional server timezone display.
+
+**Main Commands:**
+- `[p]nba <team>` — Show the next upcoming (or live) game for a team.
+- `[p]nbateams` — List all 30 NBA teams and their abbreviations.
+- `[p]nbaset timezone <tz|clear>` — Set a fixed IANA timezone for this server.
+
+See the [`nba` README](nba/README.md) for full documentation and configuration options.
 
 ### `scamshield`
 
