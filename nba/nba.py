@@ -3,6 +3,7 @@ import datetime
 import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import aiohttp
@@ -13,12 +14,54 @@ from redbot.core.bot import Red
 log = logging.getLogger("red.gnet-cogs.nba")
 
 ESPN_NBA_BASE = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+ESPN_WEB_NBA_BASE = "https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba"
+THESPORTSDB_BASE = "https://www.thesportsdb.com/api/v1/json/123"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10, connect=4, sock_read=6)
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/128.0.0.0 Safari/537.36"
 )
+DEFAULT_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.espn.com/",
+}
+
+# Static 30-team directory used as fallback if /teams is blocked (e.g. HTTP 403)
+STATIC_NBA_TEAMS: List[Dict[str, Any]] = [
+    {"id": "1", "abbreviation": "ATL", "name": "Hawks", "displayName": "Atlanta Hawks", "shortDisplayName": "Hawks", "location": "Atlanta", "slug": "atlanta-hawks"},
+    {"id": "2", "abbreviation": "BOS", "name": "Celtics", "displayName": "Boston Celtics", "shortDisplayName": "Celtics", "location": "Boston", "slug": "boston-celtics"},
+    {"id": "17", "abbreviation": "BKN", "name": "Nets", "displayName": "Brooklyn Nets", "shortDisplayName": "Nets", "location": "Brooklyn", "slug": "brooklyn-nets"},
+    {"id": "30", "abbreviation": "CHA", "name": "Hornets", "displayName": "Charlotte Hornets", "shortDisplayName": "Hornets", "location": "Charlotte", "slug": "charlotte-hornets"},
+    {"id": "4", "abbreviation": "CHI", "name": "Bulls", "displayName": "Chicago Bulls", "shortDisplayName": "Bulls", "location": "Chicago", "slug": "chicago-bulls"},
+    {"id": "5", "abbreviation": "CLE", "name": "Cavaliers", "displayName": "Cleveland Cavaliers", "shortDisplayName": "Cavaliers", "location": "Cleveland", "slug": "cleveland-cavaliers"},
+    {"id": "6", "abbreviation": "DAL", "name": "Mavericks", "displayName": "Dallas Mavericks", "shortDisplayName": "Mavericks", "location": "Dallas", "slug": "dallas-mavericks"},
+    {"id": "7", "abbreviation": "DEN", "name": "Nuggets", "displayName": "Denver Nuggets", "shortDisplayName": "Nuggets", "location": "Denver", "slug": "denver-nuggets"},
+    {"id": "8", "abbreviation": "DET", "name": "Pistons", "displayName": "Detroit Pistons", "shortDisplayName": "Pistons", "location": "Detroit", "slug": "detroit-pistons"},
+    {"id": "9", "abbreviation": "GS", "name": "Warriors", "displayName": "Golden State Warriors", "shortDisplayName": "Warriors", "location": "Golden State", "slug": "golden-state-warriors"},
+    {"id": "10", "abbreviation": "HOU", "name": "Rockets", "displayName": "Houston Rockets", "shortDisplayName": "Rockets", "location": "Houston", "slug": "houston-rockets"},
+    {"id": "11", "abbreviation": "IND", "name": "Pacers", "displayName": "Indiana Pacers", "shortDisplayName": "Pacers", "location": "Indiana", "slug": "indiana-pacers"},
+    {"id": "12", "abbreviation": "LAC", "name": "Clippers", "displayName": "LA Clippers", "shortDisplayName": "Clippers", "location": "LA", "slug": "la-clippers"},
+    {"id": "13", "abbreviation": "LAL", "name": "Lakers", "displayName": "Los Angeles Lakers", "shortDisplayName": "Lakers", "location": "Los Angeles", "slug": "los-angeles-lakers"},
+    {"id": "29", "abbreviation": "MEM", "name": "Grizzlies", "displayName": "Memphis Grizzlies", "shortDisplayName": "Grizzlies", "location": "Memphis", "slug": "memphis-grizzlies"},
+    {"id": "14", "abbreviation": "MIA", "name": "Heat", "displayName": "Miami Heat", "shortDisplayName": "Heat", "location": "Miami", "slug": "miami-heat"},
+    {"id": "15", "abbreviation": "MIL", "name": "Bucks", "displayName": "Milwaukee Bucks", "shortDisplayName": "Bucks", "location": "Milwaukee", "slug": "milwaukee-bucks"},
+    {"id": "16", "abbreviation": "MIN", "name": "Timberwolves", "displayName": "Minnesota Timberwolves", "shortDisplayName": "Timberwolves", "location": "Minnesota", "slug": "minnesota-timberwolves"},
+    {"id": "3", "abbreviation": "NO", "name": "Pelicans", "displayName": "New Orleans Pelicans", "shortDisplayName": "Pelicans", "location": "New Orleans", "slug": "new-orleans-pelicans"},
+    {"id": "18", "abbreviation": "NY", "name": "Knicks", "displayName": "New York Knicks", "shortDisplayName": "Knicks", "location": "New York", "slug": "new-york-knicks"},
+    {"id": "25", "abbreviation": "OKC", "name": "Thunder", "displayName": "Oklahoma City Thunder", "shortDisplayName": "Thunder", "location": "Oklahoma City", "slug": "oklahoma-city-thunder"},
+    {"id": "19", "abbreviation": "ORL", "name": "Magic", "displayName": "Orlando Magic", "shortDisplayName": "Magic", "location": "Orlando", "slug": "orlando-magic"},
+    {"id": "20", "abbreviation": "PHI", "name": "76ers", "displayName": "Philadelphia 76ers", "shortDisplayName": "76ers", "location": "Philadelphia", "slug": "philadelphia-76ers"},
+    {"id": "21", "abbreviation": "PHX", "name": "Suns", "displayName": "Phoenix Suns", "shortDisplayName": "Suns", "location": "Phoenix", "slug": "phoenix-suns"},
+    {"id": "22", "abbreviation": "POR", "name": "Trail Blazers", "displayName": "Portland Trail Blazers", "shortDisplayName": "Trail Blazers", "location": "Portland", "slug": "portland-trail-blazers"},
+    {"id": "23", "abbreviation": "SAC", "name": "Kings", "displayName": "Sacramento Kings", "shortDisplayName": "Kings", "location": "Sacramento", "slug": "sacramento-kings"},
+    {"id": "24", "abbreviation": "SA", "name": "Spurs", "displayName": "San Antonio Spurs", "shortDisplayName": "Spurs", "location": "San Antonio", "slug": "san-antonio-spurs"},
+    {"id": "28", "abbreviation": "TOR", "name": "Raptors", "displayName": "Toronto Raptors", "shortDisplayName": "Raptors", "location": "Toronto", "slug": "toronto-raptors"},
+    {"id": "26", "abbreviation": "UTAH", "name": "Jazz", "displayName": "Utah Jazz", "shortDisplayName": "Jazz", "location": "Utah", "slug": "utah-jazz"},
+    {"id": "27", "abbreviation": "WSH", "name": "Wizards", "displayName": "Washington Wizards", "shortDisplayName": "Wizards", "location": "Washington", "slug": "washington-wizards"},
+]
 
 TEAMS_CACHE_TTL = 86400  # 24 hours
 SCHEDULE_CACHE_TTL = 21600  # 6 hours (at most one game per day)
@@ -95,7 +138,7 @@ class NBA(commands.Cog):
 
     def __init__(self, bot: Red):
         self.bot = bot
-        self.session = aiohttp.ClientSession(headers={"User-Agent": USER_AGENT})
+        self.session = aiohttp.ClientSession(headers=DEFAULT_HEADERS)
 
         self.config = Config.get_conf(self, identifier=8675309003, force_registration=True)
         self.config.register_guild(timezone=None)
@@ -118,18 +161,24 @@ class NBA(commands.Cog):
     # -------------------------------------------------------------------------
 
     async def _fetch_json(self, url: str, retries: int = 2) -> Dict[str, Any]:
-        """Perform an async GET request with transient 5xx retries and logging."""
+        """Perform an async GET request with transient 5xx retries, 403 host fallback, and logging."""
         last_err: Optional[NBAAPIError] = None
         for attempt in range(retries + 1):
             try:
                 async with self.session.get(url, timeout=REQUEST_TIMEOUT) as resp:
                     if resp.status == 429:
-                        log.warning("ESPN NBA API rate limited (HTTP 429) for %s", url)
+                        log.warning("API rate limited (HTTP 429) for %s", url)
                         raise RateLimitError()
+                    if resp.status == 403:
+                        log.warning("API returned HTTP 403 for %s", url)
+                        if url.startswith(ESPN_NBA_BASE):
+                            alt_url = url.replace(ESPN_NBA_BASE, ESPN_WEB_NBA_BASE, 1)
+                            return await self._fetch_json(alt_url, retries=0)
+                        raise NBAAPIError("API returned HTTP 403 (Forbidden).")
                     if resp.status >= 500:
                         body = (await resp.text())[:200]
                         log.warning(
-                            "ESPN NBA API returned HTTP %s for %s (attempt %d/%d): %s",
+                            "API returned HTTP %s for %s (attempt %d/%d): %s",
                             resp.status,
                             url,
                             attempt + 1,
@@ -142,7 +191,7 @@ class NBA(commands.Cog):
                             continue
                         raise last_err
                     if resp.status != 200:
-                        log.warning("ESPN NBA API returned HTTP %s for %s", resp.status, url)
+                        log.warning("API returned HTTP %s for %s", resp.status, url)
                         raise NBAAPIError(f"Unexpected API response (HTTP {resp.status}).")
                     return await resp.json(content_type=None)
             except asyncio.TimeoutError:
@@ -169,11 +218,12 @@ class NBA(commands.Cog):
 
         try:
             data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams")
-        except NBAAPIError:
+        except NBAAPIError as err:
             if self._teams_cache:
-                log.warning("Returning stale cached NBA teams list after API failure.")
+                log.warning("Returning stale cached NBA teams list after API failure (%s).", err.message)
                 return self._teams_cache[0]
-            raise
+            log.warning("Using static NBA teams directory after API failure (%s).", err.message)
+            return STATIC_NBA_TEAMS
         teams: List[Dict[str, Any]] = []
         for sport in data.get("sports", []):
             for league in sport.get("leagues", []):
@@ -203,8 +253,47 @@ class NBA(commands.Cog):
             return now + LIVE_SCHEDULE_CACHE_TTL
         return min(now + SCHEDULE_CACHE_TTL, tipoff_ts + 300)
 
-    async def _get_team_schedule(self, team_id: str) -> Dict[str, Any]:
-        """Fetch and cache a team's next event/schedule from ESPN (lightweight endpoint first)."""
+    async def _get_thesportsdb_schedule(self, team_display_name: str) -> Optional[Dict[str, Any]]:
+        """Fallback to TheSportsDB free API if ESPN blocks requests (e.g. HTTP 403)."""
+        search_url = f"{THESPORTSDB_BASE}/searchteams.php?t={quote(team_display_name)}"
+        search_data = await self._fetch_json(search_url, retries=1)
+        tsdb_team = next(
+            (t for t in (search_data.get("teams") or []) if t.get("strLeague") == "NBA"),
+            None,
+        )
+        if not tsdb_team:
+            return None
+
+        events_url = f"{THESPORTSDB_BASE}/eventsnext.php?id={tsdb_team['idTeam']}"
+        events_data = await self._fetch_json(events_url, retries=1)
+        raw_events = events_data.get("events") or []
+        if not raw_events:
+            return {"events": []}
+
+        ev = raw_events[0]
+        ts_str = ev.get("strTimestamp") or f"{ev.get('dateEvent', '')}T{ev.get('strTime') or '00:00:00'}"
+        if ts_str and not ts_str.endswith("Z") and "+" not in ts_str:
+            ts_str += "Z"
+
+        normalized_event = {
+            "id": ev.get("idEvent", "tsdb"),
+            "date": ts_str,
+            "competitions": [
+                {
+                    "status": {"type": {"state": "pre", "shortDetail": "Scheduled", "description": "Scheduled"}},
+                    "competitors": [
+                        {"homeAway": "home", "team": {"displayName": ev.get("strHomeTeam", "Home")}},
+                        {"homeAway": "away", "team": {"displayName": ev.get("strAwayTeam", "Away")}},
+                    ],
+                    "venue": {"fullName": ev.get("strVenue", ""), "address": {}},
+                    "broadcasts": [],
+                }
+            ],
+        }
+        return {"events": [normalized_event]}
+
+    async def _get_team_schedule(self, team_id: str, team_display_name: str = "") -> Dict[str, Any]:
+        """Fetch and cache a team's next event/schedule from ESPN, with TheSportsDB fallback."""
         now = time.time()
         cached = self._schedule_cache.get(team_id)
         if cached and now < cached[1]:
@@ -223,11 +312,18 @@ class NBA(commands.Cog):
         if data is None:
             try:
                 data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}/schedule")
-            except NBAAPIError:
-                if cached:
-                    log.warning("Returning stale cached schedule for team %s after API failure.", team_id)
-                    return cached[0]
-                raise
+            except NBAAPIError as err:
+                if team_display_name:
+                    try:
+                        log.warning("ESPN schedule failed for %s (%s); falling back to TheSportsDB.", team_display_name, err.message)
+                        data = await self._get_thesportsdb_schedule(team_display_name)
+                    except NBAAPIError as tsdb_err:
+                        log.warning("TheSportsDB fallback also failed for %s: %s", team_display_name, tsdb_err.message)
+                if data is None:
+                    if cached:
+                        log.warning("Returning stale cached schedule for team %s after API failure.", team_id)
+                        return cached[0]
+                    raise
 
         expires_at = self._compute_schedule_expiry(data, now)
         self._schedule_cache[team_id] = (data, expires_at)
@@ -378,8 +474,9 @@ class NBA(commands.Cog):
                 return
 
             team_id = str(matched_team["id"])
+            team_display = matched_team.get("displayName", team)
             try:
-                schedule = await self._get_team_schedule(team_id)
+                schedule = await self._get_team_schedule(team_id, team_display_name=team_display)
             except NBAAPIError as err:
                 await ctx.send(f"❌ {err.message}")
                 return
