@@ -148,6 +148,8 @@ class NBA(commands.Cog):
         # _schedule_cache: {team_id: (schedule_data, expires_at)}
         self._teams_cache: Optional[Tuple[List[Dict[str, Any]], float]] = None
         self._schedule_cache: Dict[str, Tuple[Dict[str, Any], float]] = {}
+        # Set to True if both ESPN hosts return HTTP 403; resets on cog reload / bot restart
+        self._espn_blocked: bool = False
 
     async def cog_unload(self):
         await self.session.close()
@@ -174,6 +176,11 @@ class NBA(commands.Cog):
                         if url.startswith(ESPN_NBA_BASE):
                             alt_url = url.replace(ESPN_NBA_BASE, ESPN_WEB_NBA_BASE, 1)
                             return await self._fetch_json(alt_url, retries=0)
+                        if url.startswith(ESPN_WEB_NBA_BASE):
+                            self._espn_blocked = True
+                            log.warning(
+                                "Both ESPN hosts returned HTTP 403; using TheSportsDB fallback until restart."
+                            )
                         raise NBAAPIError("API returned HTTP 403 (Forbidden).")
                     if resp.status >= 500:
                         body = (await resp.text())[:200]
@@ -215,6 +222,9 @@ class NBA(commands.Cog):
         now = time.time()
         if self._teams_cache and (now - self._teams_cache[1]) < TEAMS_CACHE_TTL:
             return self._teams_cache[0]
+
+        if self._espn_blocked:
+            return self._teams_cache[0] if self._teams_cache else STATIC_NBA_TEAMS
 
         try:
             data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams")
@@ -300,30 +310,37 @@ class NBA(commands.Cog):
             return cached[0]
 
         data: Optional[Dict[str, Any]] = None
-        try:
-            # Lightweight ~20 KB team endpoint includes team.nextEvent
-            team_data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}")
-            next_events = team_data.get("team", {}).get("nextEvent") or []
-            if next_events:
-                data = {"events": next_events}
-        except NBAAPIError as err:
-            log.warning("Lightweight team endpoint failed for team %s (%s); trying full schedule.", team_id, err.message)
-
-        if data is None:
+        if self._espn_blocked and team_display_name:
+            data = await self._get_thesportsdb_schedule(team_display_name)
+            if data is None:
+                data = {"events": []}
+        else:
             try:
-                data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}/schedule")
+                # Lightweight ~20 KB team endpoint includes team.nextEvent
+                team_data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}")
+                next_events = team_data.get("team", {}).get("nextEvent") or []
+                if next_events:
+                    data = {"events": next_events}
             except NBAAPIError as err:
-                if team_display_name:
-                    try:
-                        log.warning("ESPN schedule failed for %s (%s); falling back to TheSportsDB.", team_display_name, err.message)
-                        data = await self._get_thesportsdb_schedule(team_display_name)
-                    except NBAAPIError as tsdb_err:
-                        log.warning("TheSportsDB fallback also failed for %s: %s", team_display_name, tsdb_err.message)
-                if data is None:
-                    if cached:
-                        log.warning("Returning stale cached schedule for team %s after API failure.", team_id)
-                        return cached[0]
-                    raise
+                log.warning("Lightweight team endpoint failed for team %s (%s); trying full schedule.", team_id, err.message)
+
+            if data is None and not self._espn_blocked:
+                try:
+                    data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}/schedule")
+                except NBAAPIError as err:
+                    if team_display_name:
+                        try:
+                            log.warning("ESPN schedule failed for %s (%s); falling back to TheSportsDB.", team_display_name, err.message)
+                            data = await self._get_thesportsdb_schedule(team_display_name)
+                        except NBAAPIError as tsdb_err:
+                            log.warning("TheSportsDB fallback also failed for %s: %s", team_display_name, tsdb_err.message)
+                    if data is None:
+                        if cached:
+                            log.warning("Returning stale cached schedule for team %s after API failure.", team_id)
+                            return cached[0]
+                        raise
+            elif data is None and self._espn_blocked and team_display_name:
+                data = await self._get_thesportsdb_schedule(team_display_name) or {"events": []}
 
         expires_at = self._compute_schedule_expiry(data, now)
         self._schedule_cache[team_id] = (data, expires_at)
@@ -611,3 +628,4 @@ class NBA(commands.Cog):
 
         await self.config.guild(ctx.guild).timezone.set(tz_name)
         await ctx.send(f"✅ Server NBA timezone set to `{tz_name}`.")
+

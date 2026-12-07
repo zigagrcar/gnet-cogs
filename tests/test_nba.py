@@ -189,3 +189,28 @@ def test_compute_schedule_expiry():
         ]
     }
     assert cog._compute_schedule_expiry(live_sched, now_ts) == now_ts + nba_mod.LIVE_SCHEDULE_CACHE_TTL
+
+
+def test_espn_blocked_uses_static_teams_and_thesportsdb():
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    cog = NBA.__new__(NBA)
+    cog._teams_cache = None
+    cog._schedule_cache = {}
+    cog._espn_blocked = True
+    cog._fetch_json = AsyncMock(side_effect=AssertionError("ESPN should not be called when _espn_blocked is True"))
+    cog._get_thesportsdb_schedule = AsyncMock(
+        return_value={
+            "events": [
+                {"id": "99", "date": "2026-12-11T03:00Z", "competitions": [{"status": {"type": {"state": "pre"}}}]}
+            ]
+        }
+    )
+
+    teams = asyncio.run(cog._get_teams())
+    assert len(teams) == 30
+
+    sched = asyncio.run(cog._get_team_schedule("13", team_display_name="Los Angeles Lakers"))
+    assert sched["events"][0]["id"] == "99"
+    cog._get_thesportsdb_schedule.assert_awaited_once_with("Los Angeles Lakers")
