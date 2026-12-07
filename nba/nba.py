@@ -117,21 +117,49 @@ class NBA(commands.Cog):
     # ESPN API Helpers
     # -------------------------------------------------------------------------
 
-    async def _fetch_json(self, url: str) -> Dict[str, Any]:
-        """Perform an async GET request and return parsed JSON."""
-        try:
-            async with self.session.get(url, timeout=REQUEST_TIMEOUT) as resp:
-                if resp.status == 429:
-                    raise RateLimitError()
-                if resp.status >= 500:
-                    raise APIDownError(f"HTTP {resp.status}")
-                if resp.status != 200:
-                    raise NBAAPIError(f"Unexpected API response (HTTP {resp.status}).")
-                return await resp.json(content_type=None)
-        except asyncio.TimeoutError:
-            raise APIDownError("request timed out")
-        except aiohttp.ClientError as err:
-            raise APIDownError(str(err))
+    async def _fetch_json(self, url: str, retries: int = 2) -> Dict[str, Any]:
+        """Perform an async GET request with transient 5xx retries and logging."""
+        last_err: Optional[NBAAPIError] = None
+        for attempt in range(retries + 1):
+            try:
+                async with self.session.get(url, timeout=REQUEST_TIMEOUT) as resp:
+                    if resp.status == 429:
+                        log.warning("ESPN NBA API rate limited (HTTP 429) for %s", url)
+                        raise RateLimitError()
+                    if resp.status >= 500:
+                        body = (await resp.text())[:200]
+                        log.warning(
+                            "ESPN NBA API returned HTTP %s for %s (attempt %d/%d): %s",
+                            resp.status,
+                            url,
+                            attempt + 1,
+                            retries + 1,
+                            body,
+                        )
+                        last_err = APIDownError(f"HTTP {resp.status}")
+                        if attempt < retries:
+                            await asyncio.sleep(0.75 * (attempt + 1))
+                            continue
+                        raise last_err
+                    if resp.status != 200:
+                        log.warning("ESPN NBA API returned HTTP %s for %s", resp.status, url)
+                        raise NBAAPIError(f"Unexpected API response (HTTP {resp.status}).")
+                    return await resp.json(content_type=None)
+            except asyncio.TimeoutError:
+                log.warning("ESPN NBA API request timed out for %s (attempt %d/%d)", url, attempt + 1, retries + 1)
+                last_err = APIDownError("request timed out")
+                if attempt < retries:
+                    await asyncio.sleep(0.75 * (attempt + 1))
+                    continue
+                raise last_err
+            except aiohttp.ClientError as err:
+                log.warning("ESPN NBA API client error for %s: %s", url, err)
+                last_err = APIDownError(str(err))
+                if attempt < retries:
+                    await asyncio.sleep(0.75 * (attempt + 1))
+                    continue
+                raise last_err
+        raise last_err or APIDownError("unknown error")
 
     async def _get_teams(self) -> List[Dict[str, Any]]:
         """Fetch and cache the list of all 30 NBA teams."""
@@ -139,7 +167,13 @@ class NBA(commands.Cog):
         if self._teams_cache and (now - self._teams_cache[1]) < TEAMS_CACHE_TTL:
             return self._teams_cache[0]
 
-        data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams")
+        try:
+            data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams")
+        except NBAAPIError:
+            if self._teams_cache:
+                log.warning("Returning stale cached NBA teams list after API failure.")
+                return self._teams_cache[0]
+            raise
         teams: List[Dict[str, Any]] = []
         for sport in data.get("sports", []):
             for league in sport.get("leagues", []):
@@ -170,13 +204,31 @@ class NBA(commands.Cog):
         return min(now + SCHEDULE_CACHE_TTL, tipoff_ts + 300)
 
     async def _get_team_schedule(self, team_id: str) -> Dict[str, Any]:
-        """Fetch and cache a team's schedule from ESPN."""
+        """Fetch and cache a team's next event/schedule from ESPN (lightweight endpoint first)."""
         now = time.time()
         cached = self._schedule_cache.get(team_id)
         if cached and now < cached[1]:
             return cached[0]
 
-        data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}/schedule")
+        data: Optional[Dict[str, Any]] = None
+        try:
+            # Lightweight ~20 KB team endpoint includes team.nextEvent
+            team_data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}")
+            next_events = team_data.get("team", {}).get("nextEvent") or []
+            if next_events:
+                data = {"events": next_events}
+        except NBAAPIError as err:
+            log.warning("Lightweight team endpoint failed for team %s (%s); trying full schedule.", team_id, err.message)
+
+        if data is None:
+            try:
+                data = await self._fetch_json(f"{ESPN_NBA_BASE}/teams/{team_id}/schedule")
+            except NBAAPIError:
+                if cached:
+                    log.warning("Returning stale cached schedule for team %s after API failure.", team_id)
+                    return cached[0]
+                raise
+
         expires_at = self._compute_schedule_expiry(data, now)
         self._schedule_cache[team_id] = (data, expires_at)
         return data
